@@ -107,6 +107,8 @@ export interface UserProfileDoc {
   displayName: string;
   photoURL?: string;
   role: 'student' | 'admin';
+  status?: 'active' | 'invited';
+  invitedBy?: string;
   studySeconds: number;
   completedLessons: string[];
   testsCompleted: number;
@@ -155,6 +157,10 @@ export interface ForumPostDoc {
   createdAt?: Timestamp;
 }
 
+function makeInvitedDocId(email: string): string {
+  return `invited_${email.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+}
+
 export async function signInWithGmail(): Promise<User> {
   const credential = await signInWithPopup(auth, googleProvider);
   return credential.user;
@@ -176,12 +182,21 @@ export async function ensureUserProfile(user: User): Promise<UserProfileDoc> {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const data = snap.data() as Partial<UserProfileDoc>;
+      if (data.status === 'invited') {
+        await updateDoc(ref, {
+          status: 'active',
+          photoURL: user.photoURL ? user.photoURL.slice(0, 500) : data.photoURL,
+          lastActiveAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
       return {
         uid: data.uid ?? user.uid,
         email: data.email ?? (user.email || 'user@gmail.com'),
-        displayName: data.displayName ?? (user.displayName || 'O‘quvchi'),
-        photoURL: data.photoURL,
+        displayName: data.displayName ?? (user.displayName || "O'quvchi"),
+        photoURL: data.photoURL ?? user.photoURL ?? undefined,
         role: data.role ?? 'student',
+        status: 'active',
         studySeconds: data.studySeconds ?? 0,
         completedLessons: Array.isArray(data.completedLessons) ? data.completedLessons : [],
         testsCompleted: data.testsCompleted ?? 0,
@@ -196,14 +211,39 @@ export async function ensureUserProfile(user: User): Promise<UserProfileDoc> {
       };
     }
 
+    const normalizedEmail = (user.email ?? 'user@gmail.com').trim().toLowerCase();
+    const invitedId = makeInvitedDocId(normalizedEmail);
+    const invitedRef = doc(db, 'users', invitedId);
+    let invitedData: Partial<UserProfileDoc> | null = null;
+
+    try {
+      const invitedSnap = await getDoc(invitedRef);
+      if (invitedSnap.exists()) {
+        invitedData = invitedSnap.data() as UserProfileDoc;
+      }
+    } catch {
+      // Ignore if invited lookup fails
+    }
+
     const role: 'student' | 'admin' =
-      user.email === ADMIN_EMAIL && user.emailVerified ? 'admin' : 'student';
+      user.email === ADMIN_EMAIL && user.emailVerified
+        ? 'admin'
+        : invitedData?.role === 'admin'
+        ? 'admin'
+        : 'student';
+
+    const resolvedName =
+      user.displayName?.trim() ||
+      invitedData?.displayName?.trim() ||
+      normalizedEmail.split('@')[0] ||
+      "O'quvchi";
 
     const payload: Record<string, unknown> = {
       uid: user.uid,
-      email: (user.email ?? 'user@gmail.com').slice(0, 200),
-      displayName: (user.displayName ?? user.email?.split('@')[0] ?? "O'quvchi").slice(0, 120),
+      email: normalizedEmail.slice(0, 200),
+      displayName: resolvedName.slice(0, 120),
       role,
+      status: 'active',
       studySeconds: 0,
       completedLessons: [],
       testsCompleted: 0,
@@ -218,6 +258,10 @@ export async function ensureUserProfile(user: User): Promise<UserProfileDoc> {
     }
 
     await setDoc(ref, payload);
+    if (invitedData) {
+      await deleteDoc(invitedRef).catch(() => {});
+    }
+
     const createdSnap = await getDoc(ref);
     return createdSnap.data() as UserProfileDoc;
   } catch (error) {
@@ -335,9 +379,94 @@ export async function fetchAllUsersForAdmin(): Promise<UserProfileDoc[]> {
   try {
     const q = query(collection(db, 'users'), orderBy('lastActiveAt', 'desc'), limit(200));
     const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as UserProfileDoc);
+    const list = snap.docs.map((d) => d.data() as UserProfileDoc);
+    const activeEmails = new Set(
+      list
+        .filter((u) => !u.uid.startsWith('invited_'))
+        .map((u) => u.email.trim().toLowerCase())
+    );
+    return list.filter(
+      (u) => !u.uid.startsWith('invited_') || !activeEmails.has(u.email.trim().toLowerCase())
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminInviteLearnerByGmail(
+  adminUid: string,
+  input: { email: string; displayName: string; role: 'student' | 'admin' }
+): Promise<UserProfileDoc> {
+  const cleanEmail = input.email.trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('To‘g‘ri Gmail manzilini kiriting (masalan: talaba@gmail.com).');
+  }
+
+  const existing = await fetchAllUsersForAdmin();
+  if (existing.some((u) => u.email.trim().toLowerCase() === cleanEmail)) {
+    throw new Error('Ushbu Gmail manzili ro‘yxatda allaqachon mavjud.');
+  }
+
+  const invitedId = makeInvitedDocId(cleanEmail);
+  const path = `users/${invitedId}`;
+  const cleanName =
+    input.displayName.trim().slice(0, 120) || cleanEmail.split('@')[0] || "O'quvchi";
+
+  try {
+    await setDoc(doc(db, 'users', invitedId), {
+      uid: invitedId,
+      email: cleanEmail.slice(0, 200),
+      displayName: cleanName,
+      role: input.role,
+      status: 'invited',
+      invitedBy: adminUid,
+      studySeconds: 0,
+      completedLessons: [],
+      testsCompleted: 0,
+      excellentCount: 0,
+      averageScore: 0,
+      lastActiveAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const createdSnap = await getDoc(doc(db, 'users', invitedId));
+    return createdSnap.data() as UserProfileDoc;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function adminUpdateUserRole(
+  targetUid: string,
+  targetEmail: string,
+  newRole: 'student' | 'admin'
+): Promise<void> {
+  if (targetEmail.trim().toLowerCase() === ADMIN_EMAIL && newRole !== 'admin') {
+    throw new Error('Asosiy admin hisobini oddiy o‘quvchiga tushirib bo‘lmaydi.');
+  }
+  const path = `users/${targetUid}`;
+  try {
+    await updateDoc(doc(db, 'users', targetUid), {
+      role: newRole,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteUserProfile(
+  targetUid: string,
+  targetEmail: string
+): Promise<void> {
+  if (targetEmail.trim().toLowerCase() === ADMIN_EMAIL) {
+    throw new Error('Asosiy admin hisobini o‘chirib bo‘lmaydi.');
+  }
+  const path = `users/${targetUid}`;
+  try {
+    await deleteDoc(doc(db, 'users', targetUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -403,6 +532,24 @@ export async function adminPublishCurriculumUpdate(
     return created.data() as CurriculumUpdateDoc;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function adminEditCurriculumUpdate(
+  updateId: string,
+  input: { trackId: TrackCategory; title: string; summary: string; codeExample: string }
+): Promise<void> {
+  const path = `curriculumUpdates/${updateId}`;
+  try {
+    await updateDoc(doc(db, 'curriculumUpdates', updateId), {
+      trackId: input.trackId,
+      title: input.title.trim().slice(0, 160),
+      summary: input.summary.trim().slice(0, 2000),
+      codeExample: input.codeExample.slice(0, 4000),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

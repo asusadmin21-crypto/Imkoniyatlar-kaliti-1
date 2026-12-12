@@ -24,7 +24,7 @@
   }
 
   body {
-    background-color: #f8fafc;
+    background-color: #f4f8fc;
     color: #0f172a;
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
@@ -33,7 +33,7 @@
   }
 
   html.dark body {
-    background-color: #0b1120;
+    background-color: #070d19;
     color: #f1f5f9;
   }
 
@@ -51,10 +51,52 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes academyFloat {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-14px) rotate(45deg); }
+}
+
+@keyframes academyPulse {
+  0%, 100% { opacity: 0.45; transform: scale(1); }
+  50% { opacity: 0.8; transform: scale(1.05); }
+}
+
+.animate-academy-float {
+  animation: academyFloat 8s ease-in-out infinite;
+}
+
+.animate-academy-pulse {
+  animation: academyPulse 7s ease-in-out infinite;
+}
+
+.academy-grid-bg {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(14, 165, 233, 0.11) 1px, transparent 0);
+  background-size: 34px 34px;
+}
+
+.dark .academy-grid-bg {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(56, 189, 248, 0.12) 1px, transparent 0);
+  background-size: 34px 34px;
+}
+
+/* Ichki bo'lim kartalarini yangi akademiya mavzusi bilan uyg'unlashtirish */
+.dark main section .bg-slate-900,
+.dark main > div > .bg-slate-900 {
+  background-color: rgba(13, 22, 40, 0.86) !important;
+  backdrop-filter: blur(12px);
+}
+
+.dark main section .border-slate-800,
+.dark main > div > .border-slate-800 {
+  border-color: rgba(56, 189, 248, 0.16) !important;
+}
+
 /* Custom sleek scrollbars across Windows, macOS, Linux */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -62,12 +104,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(14, 165, 233, 0.32);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.55);
+  background: rgba(16, 185, 129, 0.55);
 }
 
 @media print {
