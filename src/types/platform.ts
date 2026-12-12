@@ -112,6 +112,7 @@ export interface AiTutorResponse {
   coreExplanation: string;
   stepByStep: string[];
   examples: { label: string; content: string }[];
+  commonMistake?: string;
   practiceQuestion: {
     question: string;
     options: string[];
