@@ -1,0 +1,458 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Timestamp,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import type { TrackCategory } from '../types/platform';
+
+export const ADMIN_EMAIL = 'asusadmin21@gmail.com';
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
+
+export type TestGrade = "A'lo" | 'Yaxshi' | 'Qoniqarli' | 'Qayta topshiring';
+
+export interface UserProfileDoc {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  role: 'student' | 'admin';
+  studySeconds: number;
+  completedLessons: string[];
+  testsCompleted: number;
+  excellentCount: number;
+  averageScore: number;
+  lastTestSubject?: string;
+  lastTestScore?: number;
+  certificateName?: string;
+  lastActiveAt?: Timestamp;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface TestResultDoc {
+  id: string;
+  uid: string;
+  userName: string;
+  userEmail: string;
+  subjectId: string;
+  subjectTitle: string;
+  score: number;
+  totalQuestions: number;
+  percentage: number;
+  grade: TestGrade;
+  durationSeconds: number;
+  createdAt?: Timestamp;
+}
+
+export interface CurriculumUpdateDoc {
+  id: string;
+  trackId: TrackCategory;
+  title: string;
+  summary: string;
+  codeExample: string;
+  authorUid: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface ForumPostDoc {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  category: string;
+  message: string;
+  createdAt?: Timestamp;
+}
+
+export async function signInWithGmail(): Promise<User> {
+  const credential = await signInWithPopup(auth, googleProvider);
+  return credential.user;
+}
+
+export async function signOutAccount(): Promise<void> {
+  await signOut(auth);
+}
+
+export function isUserAdmin(user: User | null, profile: UserProfileDoc | null): boolean {
+  if (!user || !user.emailVerified) return false;
+  return user.email === ADMIN_EMAIL || profile?.role === 'admin';
+}
+
+export async function ensureUserProfile(user: User): Promise<UserProfileDoc> {
+  const path = `users/${user.uid}`;
+  const ref = doc(db, 'users', user.uid);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const data = snap.data() as Partial<UserProfileDoc>;
+      return {
+        uid: data.uid ?? user.uid,
+        email: data.email ?? (user.email || 'user@gmail.com'),
+        displayName: data.displayName ?? (user.displayName || 'O‘quvchi'),
+        photoURL: data.photoURL,
+        role: data.role ?? 'student',
+        studySeconds: data.studySeconds ?? 0,
+        completedLessons: Array.isArray(data.completedLessons) ? data.completedLessons : [],
+        testsCompleted: data.testsCompleted ?? 0,
+        excellentCount: data.excellentCount ?? 0,
+        averageScore: data.averageScore ?? 0,
+        lastTestSubject: data.lastTestSubject,
+        lastTestScore: data.lastTestScore,
+        certificateName: data.certificateName,
+        lastActiveAt: data.lastActiveAt,
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
+      };
+    }
+
+    const role: 'student' | 'admin' =
+      user.email === ADMIN_EMAIL && user.emailVerified ? 'admin' : 'student';
+
+    const payload: Record<string, unknown> = {
+      uid: user.uid,
+      email: (user.email ?? 'user@gmail.com').slice(0, 200),
+      displayName: (user.displayName ?? user.email?.split('@')[0] ?? "O'quvchi").slice(0, 120),
+      role,
+      studySeconds: 0,
+      completedLessons: [],
+      testsCompleted: 0,
+      excellentCount: 0,
+      averageScore: 0,
+      lastActiveAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (user.photoURL) {
+      payload.photoURL = user.photoURL.slice(0, 500);
+    }
+
+    await setDoc(ref, payload);
+    const createdSnap = await getDoc(ref);
+    return createdSnap.data() as UserProfileDoc;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function syncUserProgress(
+  uid: string,
+  patch: Partial<
+    Pick<
+      UserProfileDoc,
+      | 'studySeconds'
+      | 'completedLessons'
+      | 'testsCompleted'
+      | 'excellentCount'
+      | 'averageScore'
+      | 'lastTestSubject'
+      | 'lastTestScore'
+      | 'certificateName'
+    >
+  >
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      ...patch,
+      lastActiveAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveTestResultAndSyncProfile(
+  user: User,
+  profile: UserProfileDoc,
+  input: {
+    subjectId: string;
+    subjectTitle: string;
+    score: number;
+    totalQuestions: number;
+    percentage: number;
+    grade: TestGrade;
+    durationSeconds: number;
+  }
+): Promise<TestResultDoc> {
+  const resultId = `res-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const path = `testResults/${resultId}`;
+
+  const prevCount = profile.testsCompleted ?? 0;
+  const prevAvg = profile.averageScore ?? 0;
+  const nextCount = prevCount + 1;
+  const nextAvg = Math.round((prevAvg * prevCount + input.percentage) / nextCount);
+  const nextExcellent =
+    (profile.excellentCount ?? 0) + (input.grade === "A'lo" ? 1 : 0);
+
+  try {
+    const batch = writeBatch(db);
+    const resultRef = doc(db, 'testResults', resultId);
+    const userRef = doc(db, 'users', user.uid);
+
+    batch.set(resultRef, {
+      id: resultId,
+      uid: user.uid,
+      userName: (profile.displayName || user.displayName || "O'quvchi").slice(0, 140),
+      userEmail: (user.email ?? 'user@gmail.com').slice(0, 200),
+      subjectId: input.subjectId.slice(0, 80),
+      subjectTitle: input.subjectTitle.slice(0, 140),
+      score: input.score,
+      totalQuestions: input.totalQuestions,
+      percentage: input.percentage,
+      grade: input.grade,
+      durationSeconds: Math.max(0, Math.min(86400, Math.floor(input.durationSeconds))),
+      createdAt: serverTimestamp(),
+    });
+
+    batch.update(userRef, {
+      testsCompleted: nextCount,
+      excellentCount: nextExcellent,
+      averageScore: nextAvg,
+      lastTestSubject: input.subjectTitle.slice(0, 140),
+      lastTestScore: input.percentage,
+      lastActiveAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    const saved = await getDoc(resultRef);
+    return saved.data() as TestResultDoc;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchMyTestResults(uid: string): Promise<TestResultDoc[]> {
+  const path = 'testResults';
+  try {
+    const q = query(
+      collection(db, 'testResults'),
+      where('uid', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as TestResultDoc);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchAllUsersForAdmin(): Promise<UserProfileDoc[]> {
+  const path = 'users';
+  try {
+    const q = query(collection(db, 'users'), orderBy('lastActiveAt', 'desc'), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as UserProfileDoc);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchRecentTestResultsForAdmin(): Promise<TestResultDoc[]> {
+  const path = 'testResults';
+  try {
+    const q = query(collection(db, 'testResults'), orderBy('createdAt', 'desc'), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as TestResultDoc);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminResetUserResults(targetUid: string): Promise<void> {
+  const path = `users/${targetUid}`;
+  try {
+    const q = query(collection(db, 'testResults'), where('uid', '==', targetUid), limit(200));
+    const snap = await getDocs(q);
+    const batch = writeBatch(db);
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    batch.update(doc(db, 'users', targetUid), {
+      testsCompleted: 0,
+      excellentCount: 0,
+      averageScore: 0,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchCurriculumUpdates(): Promise<CurriculumUpdateDoc[]> {
+  const path = 'curriculumUpdates';
+  try {
+    const q = query(collection(db, 'curriculumUpdates'), orderBy('createdAt', 'desc'), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as CurriculumUpdateDoc);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminPublishCurriculumUpdate(
+  authorUid: string,
+  input: { trackId: TrackCategory; title: string; summary: string; codeExample: string }
+): Promise<CurriculumUpdateDoc> {
+  const id = `upd-${Date.now()}`;
+  const path = `curriculumUpdates/${id}`;
+  try {
+    await setDoc(doc(db, 'curriculumUpdates', id), {
+      id,
+      trackId: input.trackId,
+      title: input.title.trim().slice(0, 160),
+      summary: input.summary.trim().slice(0, 2000),
+      codeExample: input.codeExample.slice(0, 4000),
+      authorUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const created = await getDoc(doc(db, 'curriculumUpdates', id));
+    return created.data() as CurriculumUpdateDoc;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function adminDeleteCurriculumUpdate(updateId: string): Promise<void> {
+  const path = `curriculumUpdates/${updateId}`;
+  try {
+    await deleteDoc(doc(db, 'curriculumUpdates', updateId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchForumPosts(): Promise<ForumPostDoc[]> {
+  const path = 'forumPosts';
+  try {
+    const q = query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc'), limit(40));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as ForumPostDoc);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createForumPost(
+  user: User,
+  input: { authorName: string; category: string; message: string }
+): Promise<ForumPostDoc> {
+  const id = `post-${Date.now()}`;
+  const path = `forumPosts/${id}`;
+  try {
+    await setDoc(doc(db, 'forumPosts', id), {
+      id,
+      authorUid: user.uid,
+      authorName: input.authorName.trim().slice(0, 120) || user.displayName || "O'quvchi",
+      category: input.category.trim().slice(0, 80),
+      message: input.message.trim().slice(0, 1500),
+      createdAt: serverTimestamp(),
+    });
+    const created = await getDoc(doc(db, 'forumPosts', id));
+    return created.data() as ForumPostDoc;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteForumPost(postId: string): Promise<void> {
+  const path = `forumPosts/${postId}`;
+  try {
+    await deleteDoc(doc(db, 'forumPosts', postId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
