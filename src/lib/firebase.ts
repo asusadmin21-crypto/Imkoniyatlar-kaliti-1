@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -161,9 +162,28 @@ function makeInvitedDocId(email: string): string {
   return `invited_${email.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
 }
 
-export async function signInWithGmail(): Promise<User> {
-  const credential = await signInWithPopup(auth, googleProvider);
-  return credential.user;
+export async function signInWithGmail(): Promise<User | null> {
+  const ua = navigator.userAgent || '';
+  if (/Telegram|Instagram|FBAN|FBAV|WhatsApp/i.test(ua)) {
+    throw new Error(
+      "Telegram yoki Instagram ichida Gmail bilan kirib bo'lmaydi. Sahifani Safari yoki Chrome brauzerida oching."
+    );
+  }
+
+  try {
+    const credential = await signInWithPopup(auth, googleProvider);
+    return credential.user;
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code || '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function signOutAccount(): Promise<void> {
