@@ -1,11 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="ikGrad" x1="6" y1="4" x2="60" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#10B981" />
-      <stop offset="52%" stop-color="#06B6D4" />
-      <stop offset="100%" stop-color="#F59E0B" />
+    <linearGradient id="bg1" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#064E3B" />
+      <stop offset="100%" stop-color="#022C22" />
+    </linearGradient>
+    <linearGradient id="keyGrad" x1="10" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="50%" stop-color="#22D3EE" />
+      <stop offset="100%" stop-color="#FBBF24" />
     </linearGradient>
   </defs>
-  <path d="M28 4C29.5 19.5 34.5 24.5 50 26C34.5 27.5 29.5 32.5 28 48C26.5 32.5 21.5 27.5 6 26C21.5 24.5 26.5 19.5 28 4Z" fill="url(#ikGrad)" />
-  <path d="M49 36C49.8 43.5 52.5 46.2 60 47C52.5 47.8 49.8 50.5 49 58C48.2 50.5 45.5 47.8 38 47C45.5 46.2 48.2 43.5 49 36Z" fill="url(#ikGrad)" />
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg1)" stroke="#10B981" stroke-width="2.5" />
+  <circle cx="23" cy="23" r="11" stroke="url(#keyGrad)" stroke-width="6" />
+  <path d="M31 31L51 51M43 43L49 37M48 48L54 42" stroke="url(#keyGrad)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M23 16C23.5 20.5 25.5 22.5 30 23C25.5 23.5 23.5 25.5 23 30C22.5 25.5 20.5 23.5 16 23C20.5 22.5 22.5 20.5 23 16Z" fill="#FDE68A" />
 </svg>
