@@ -3,7 +3,10 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
   signInWithRedirect,
+  updateProfile,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -209,6 +212,54 @@ export async function signInWithGmail(): Promise<User | null> {
     throw err;
   }
 }
+function mapEmailAuthError(err: unknown): Error {
+  const code = (err as { code?: string })?.code || '';
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+      return new Error("Email yoki parol noto'g'ri. Qaytadan tekshirib kiriting.");
+    case 'auth/email-already-in-use':
+      return new Error("Bu email allaqachon ro'yxatdan o'tgan. 'Kirish' bo'limidan kiring.");
+    case 'auth/weak-password':
+      return new Error("Parol kamida 6 ta belgidan iborat bo'lishi kerak.");
+    case 'auth/invalid-email':
+      return new Error("Email manzili noto'g'ri kiritilgan.");
+    case 'auth/operation-not-allowed':
+      return new Error(
+        "Firebase Console'da Email/Password kirish usuli hali yoqilmagan (Authentication -> Sign-in method)."
+      );
+    default:
+      return err instanceof Error ? err : new Error("Email orqali kirishda xatolik yuz berdi.");
+  }
+}
+
+export async function signInWithEmailPassword(email: string, password: string): Promise<User> {
+  try {
+    const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+    return credential.user;
+  } catch (err) {
+    throw mapEmailAuthError(err);
+  }
+}
+
+export async function registerWithEmailPassword(
+  fullName: string,
+  email: string,
+  password: string
+): Promise<User> {
+  try {
+    const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    const trimmedName = fullName.trim();
+    if (trimmedName) {
+      await updateProfile(credential.user, { displayName: trimmedName }).catch(() => {});
+    }
+    return credential.user;
+  } catch (err) {
+    throw mapEmailAuthError(err);
+  }
+}
+
 export async function signOutAccount(): Promise<void> {
   await signOut(auth);
 }
