@@ -26,6 +26,7 @@ import {
   fetchCurriculumUpdates,
   isUserAdmin,
   saveTestResultAndSyncProfile,
+  completeRedirectSignIn,
   signInWithGmail,
   signOutAccount,
   syncUserProgress,
@@ -186,6 +187,8 @@ function ImkoniyatlarKalitiPlatform() {
   }, [refreshUpdates]);
 
   useEffect(() => {
+    void completeRedirectSignIn().catch((err) => setAuthError(err instanceof Error ? err.message : 'Redirect xatosi'));
+
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (!firebaseUser) {
