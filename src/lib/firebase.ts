@@ -162,12 +162,36 @@ function makeInvitedDocId(email: string): string {
   return `invited_${email.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
 }
 
+function openExternalBrowserFromWebView(): never {
+  const ua = navigator.userAgent || '';
+  const isAndroid = /Android/i.test(ua);
+  try {
+    void navigator.clipboard?.writeText(window.location.href);
+  } catch {
+    // Ignore clipboard errors in restricted WebViews
+  }
+
+  if (isAndroid) {
+    try {
+      const cleanUrl = window.location.href.replace(/^https?:\/\//i, '');
+      window.location.href = `intent://${cleanUrl}#Intent;scheme=https;package=com.android.chrome;end`;
+    } catch {
+      // Ignore intent errors
+    }
+    throw new Error(
+      "Havola nusxalandi! Agar Chrome avtomatik ochilmasa, yuqori o'ng burchakdagi 3 nuqtani bosib 'Open in Chrome' ni tanlang."
+    );
+  }
+
+  throw new Error(
+    "Havola nusxalandi! Telegram/Instagram ichida Gmail ishlamaydi — pastki o'ng burchakdagi Safari (kompas) belgisini bosing yoki Safari'ga kirib havolani joylang."
+  );
+}
+
 export async function signInWithGmail(): Promise<User | null> {
   const ua = navigator.userAgent || '';
-  if (/Telegram|Instagram|FBAN|FBAV|WhatsApp/i.test(ua)) {
-    throw new Error(
-      "Telegram yoki Instagram ichida Gmail bilan kirib bo'lmaydi. Sahifani Safari yoki Chrome brauzerida oching."
-    );
+  if (/Telegram|Instagram|FBAN|FBAV|WhatsApp|TikTok|BytedanceWebview|wv\)/i.test(ua)) {
+    openExternalBrowserFromWebView();
   }
 
   try {
@@ -185,7 +209,6 @@ export async function signInWithGmail(): Promise<User | null> {
     throw err;
   }
 }
-
 export async function signOutAccount(): Promise<void> {
   await signOut(auth);
 }
