@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  getRedirectResult,
   signInWithPopup,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
@@ -193,6 +194,7 @@ function openExternalBrowserFromWebView(): never {
 
 export async function signInWithGmail(): Promise<User | null> {
   const ua = navigator.userAgent || '';
+  const isIos = /iPhone|iPad|iPod/i.test(ua);
   if (/Telegram|Instagram|FBAN|FBAV|WhatsApp|TikTok|BytedanceWebview|wv\)/i.test(ua)) {
     openExternalBrowserFromWebView();
   }
@@ -204,7 +206,8 @@ export async function signInWithGmail(): Promise<User | null> {
     const code = (err as { code?: string })?.code || '';
     if (
       code === 'auth/popup-blocked' ||
-      code === 'auth/operation-not-supported-in-this-environment'
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      (isIos && (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request'))
     ) {
       await signInWithRedirect(auth, googleProvider);
       return null;
@@ -212,6 +215,12 @@ export async function signInWithGmail(): Promise<User | null> {
     throw err;
   }
 }
+
+export async function completeRedirectSignIn(): Promise<User | null> {
+  const result = await getRedirectResult(auth);
+  return result?.user ?? null;
+}
+
 function mapEmailAuthError(err: unknown): Error {
   const code = (err as { code?: string })?.code || '';
   switch (code) {
